@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AppEvent, ClaudeView } from "../src/app/api.js";
+import { hookFiles } from "../src/hook-template.js";
 import { CHANNELS, EVENT_CHANNEL } from "../src/app/channels.js";
 import { AppCore, InputError, areaOf, friendlyError, type CoreDeps } from "../src/app/core.js";
 import { fakeGit, repoWith } from "./helpers.js";
@@ -180,11 +181,7 @@ describe("바로 고치기·되돌리기 (미리 보기 → 적용)", () => {
     const applied = await core.fix(repo, nos, true);
     expect(applied).toMatchObject({
       kind: "applied",
-      files: [
-        ".claude/settings.json",
-        ".claude/hooks/cc-guard/block-dangerous-bash.cjs",
-        ".claude/hooks/cc-guard/lib.cjs",
-      ],
+      files: [".claude/settings.json", ...hookFiles().map((f) => f.path)],
     });
     if (applied.kind === "applied") expect(applied.commitHint).toContain("git add");
     const after = await core.diagnose(repo);

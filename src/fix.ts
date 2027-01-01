@@ -6,7 +6,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Diagnosis } from "./diagnose.js";
-import { HOOK_ENTRY, hookFiles } from "./hook-template.js";
+import { HOOK_DIR, HOOK_ENTRY, hookFiles } from "./hook-template.js";
 import type { JsonFormat, SettingsRead } from "./types.js";
 
 export const SETTINGS_PATH = ".claude/settings.json";
@@ -74,7 +74,7 @@ export function planFixes({ ctx, findings }: Diagnosis): FixPlan {
       if (hook) {
         candidates.push({
           no: candidates.length + 1,
-          title: "위험 명령 차단 훅 넣기 (.claude/hooks/cc-guard, cc-ready 훅)",
+          title: `위험 명령 차단 훅 넣기 (${HOOK_DIR}, cc-ready 훅)`,
           denyRules: [],
           bypass: false,
           // 이미 있는 훅 파일은 덮어쓰지 않는다

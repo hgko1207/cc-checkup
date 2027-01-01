@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { run, type CliDeps } from "../src/cli.js";
+import { hookFiles } from "../src/hook-template.js";
 import { readSettings } from "../src/checks/settings.js";
 import { diagnose } from "../src/diagnose.js";
 import { applyAll, applyFixes, planFixes, type FixCandidate } from "../src/fix.js";
@@ -119,7 +120,9 @@ describe("CLI --standard", () => {
     expect(text).toContain("사내 표준: 사내 Claude 표준 (예시) 0.1.0");
     expect(text).toContain("사내 표준 대비 점수:");
     expect(text).toContain(
-      "git add .claude/settings.json .claude/hooks/cc-guard/block-dangerous-bash.cjs .claude/hooks/cc-guard/lib.cjs plan.md",
+      `git add .claude/settings.json ${hookFiles()
+        .map((f) => f.path)
+        .join(" ")} plan.md`,
     );
     expect(
       JSON.parse(await readFile(join(repo, ".claude/settings.json"), "utf8")).enabledPlugins,
