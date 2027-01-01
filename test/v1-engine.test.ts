@@ -7,7 +7,7 @@ import { run, type CliDeps } from "../src/cli.js";
 import { readSettings } from "../src/checks/settings.js";
 import { diagnose } from "../src/diagnose.js";
 import { applyAll, planFixes, type FixCandidate } from "../src/fix.js";
-import { HOOK_ENTRY, hookFiles } from "../src/hook-template.js";
+import { HOOK_DIR, HOOK_ENTRY, hookFiles } from "../src/hook-template.js";
 import { detectKind } from "../src/kind.js";
 import { formatMarkdown } from "../src/report.js";
 import { loadStandard, mergeStandard, standardFor } from "../src/standard.js";
@@ -130,15 +130,14 @@ describe("위험 명령 차단 훅 바로 고치기", () => {
     hook: { files },
   });
 
-  it("hooks가 없으면 hooks.PreToolUse를 만들고 훅 파일 두 개를 더한다", async () => {
+  it("hooks가 없으면 hooks.PreToolUse를 만들고 훅 파일을 모두 더한다", async () => {
     const settings = await readSettings(
       await repoWith({ ".claude/settings.json": settingsJson({}) }),
     );
     const changes = applyAll(settings, [hookOnly()]);
     expect(changes.map((c) => c.path)).toEqual([
       ".claude/settings.json",
-      ".claude/hooks/cc-guard/block-dangerous-bash.cjs",
-      ".claude/hooks/cc-guard/lib.cjs",
+      ...hookFiles().map((f) => f.path),
     ]);
     expect(JSON.parse(changes[0]!.after).hooks).toEqual({ PreToolUse: [HOOK_ENTRY] });
   });
@@ -186,11 +185,17 @@ describe("위험 명령 차단 훅 바로 고치기", () => {
   });
 
   it("이미 있는 훅 파일은 덮어쓰지 않는다", async () => {
-    const repo = await repoWith({ ".claude/hooks/cc-guard/lib.cjs": "// 내 수정" });
+    const repo = await repoWith({ [`${HOOK_DIR}/lib.cjs`]: "// 내 수정" });
     const plan = planFixes(await diagnose(repo, { runGit: notGit }));
-    expect(plan.candidates.find((c) => c.hook)?.hook?.files.map((f) => f.path)).toEqual([
-      ".claude/hooks/cc-guard/block-dangerous-bash.cjs",
-    ]);
+    const paths = plan.candidates.find((c) => c.hook)?.hook?.files.map((f) => f.path);
+    expect(paths).toHaveLength(hookFiles().length - 1);
+    expect(paths).not.toContain(`${HOOK_DIR}/lib.cjs`);
+  });
+
+  it("예전 버전 훅 폴더가 남아 있으면 건드리지 않고 새 폴더에 모두 넣는다", async () => {
+    const repo = await repoWith({ ".claude/hooks/cc-guard/lib.cjs": "// 1.1.0에서 넣은 것" });
+    const plan = planFixes(await diagnose(repo, { runGit: notGit }));
+    expect(plan.candidates.find((c) => c.hook)?.hook?.files).toEqual(hookFiles());
   });
 
   it("넣은 훅이 강제 푸시·rm -rf /를 막고 일반 명령은 통과시킨다", async () => {
@@ -204,6 +209,9 @@ describe("위험 명령 차단 훅 바로 고치기", () => {
     expect(runHook("git push --force origin main").status).toBe(2);
     expect(runHook("rm -rf /").status).toBe(2);
     expect(runHook("npm run test").status).toBe(0);
+    // 명령으로 보호 파일에 쓰는 것도 막고, 평범한 파일에 쓰는 것은 통과시킨다
+    expect(runHook("echo A=1 > .env").status).toBe(2);
+    expect(runHook("echo hi > notes.md").status).toBe(0);
     expect(String(runHook("rm -rf ~").stderr)).toContain("팀 안전 규칙");
   });
 });

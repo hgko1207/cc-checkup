@@ -1,4 +1,4 @@
-// cc-ready plugins/cc-ready/hooks/lib.js 복사본 (cc-checkup 위험 명령 차단 훅용). 원본을 고치면 이 파일도 맞춘다.
+// cc-ready 0.9.0 plugins/cc-ready/hooks/lib.js 복사본. 바꾼 것은 이 줄과 require("./이름.cjs")뿐이다. 원본을 고치면 이 파일도 맞춘다.
 // 훅 공통 유틸: stdin JSON 읽기, 프로젝트 설정(.claude/cc-ready.json) 읽기, 경로 정규화
 const fs = require("fs");
 const path = require("path");
@@ -37,8 +37,13 @@ const DEFAULT_PROTECTED = [
 ];
 // 기본 보호 목록 중 예외로 허용하는 파일 (값이 없는 예시 파일)
 const DEFAULT_ALLOWED = ["**/.env.example", "**/.env.sample", "**/.env.template"];
-// 이미 있으면 수정할 수 없는 팀 설정 파일 (새로 만드는 것은 허용)
+// 이미 있으면 수정할 수 없는 설정 파일 (새로 만드는 것은 허용). 프로젝트 밖 경로에도 적용한다
 const CONFIG_FILES = ["**/.claude/cc-ready.json", "**/.claude/team-ai.json", "**/.claude/settings.json", "**/.claude/settings.local.json"];
+// 이미 있으면 수정할 수 없는 개인 설정 파일. 여기서 훅을 끌 수 있다 (disableAllHooks, enabledPlugins)
+function userConfigFiles() {
+  const dir = process.env.CLAUDE_CONFIG_DIR || path.join(require("os").homedir(), ".claude");
+  return ["settings.json", "settings.local.json"].map((f) => path.resolve(dir, f));
+}
 const DEFAULT_BRANCHES = ["main", "master", "develop", "production", "prod", "release/*", "release-*"];
 
 const DEFAULTS = {
@@ -50,6 +55,7 @@ const DEFAULTS = {
   // 추가로 막을 Bash·PowerShell 명령 (정규식 문자열)
   blockedCommands: [],
   // 파일 수정 후 실행할 포맷 명령. 배열(권장) 또는 공백으로 나눌 문자열. {file} 자리에 파일 경로
+  // Claude가 파일을 고칠 때마다 확인 없이 실행된다. 남의 저장소를 열 때는 이 값이 무엇을 실행하는지 먼저 본다
   // 예: ["npx", "--no-install", "prettier", "--write", "{file}"]
   formatCommand: [],
   // 포맷 대상 확장자. 비우면 모든 파일
@@ -170,7 +176,46 @@ function matchPaths(input, filePath) {
   return out;
 }
 
-module.exports = {
-  readInput, loadConfig, projectDir, globToRegExp, matchPaths, CONFIG_FILE,
-  DEFAULT_PROTECTED, DEFAULT_ALLOWED, CONFIG_FILES
-};
+const compiled = new Map();
+function findGlob(globs, p) {
+  return globs.find((g) => {
+    if (!compiled.has(g)) compiled.set(g, globToRegExp(g));
+    return compiled.get(g).test(p);
+  });
+}
+
+// 이 경로를 고치면 안 되는가. Edit, Write 훅과 셸 명령 훅이 같이 쓴다. 괜찮으면 null
+//   { kind: "path", path, rule }           기본 보호 목록이나 팀이 추가한 보호 목록
+//   { kind: "config", path, which }        이미 있는 Claude Code 설정 파일
+// remove는 지우거나 옮겨 없애는 경우. 저장소 안의 폴더(.git, secrets)를 통째로 지우면 그 안의 보호 파일도 사라지므로 폴더도 본다.
+// 저장소 밖(임시 폴더에 복사한 .git 등)은 파일 이름이 보호 목록에 있을 때만 본다
+function protectedHit(input, config, target, remove = false) {
+  const norm = (p) => (CASE_INSENSITIVE ? p.toLowerCase() : p);
+  for (const m of matchPaths(input, target)) {
+    // 프로젝트 밖 경로는 "**/"로 시작하는 규칙(어디서나 적용)만 본다
+    const anywhere = (globs) => globs.filter((g) => m.inside || g.startsWith("**/"));
+    // 멈춘 git이 남긴 잠금 파일(.git/index.lock)은 지울 수 있다
+    if (remove && /(^|\/)\.git\/(.*\/)?[^/]+\.lock$/.test(m.path)) continue;
+    for (const p of remove && m.inside ? [m.path, m.path + "/x"] : [m.path]) {
+      // 1) 기본 보호 목록: 내장 예외만 적용 (팀 설정으로 풀 수 없음)
+      const hitDefault = !findGlob(DEFAULT_ALLOWED, p) && findGlob(anywhere(DEFAULT_PROTECTED), p);
+      // 2) 팀이 추가한 보호 목록: 팀 예외 적용
+      const hitTeam = !findGlob(config.allowPaths, p) && findGlob(anywhere(config.protectedPaths), p);
+      if (hitDefault || hitTeam) return { kind: "path", path: m.path, rule: hitDefault || hitTeam, team: !hitDefault };
+    }
+    // 3) Claude Code 설정 파일: 새로 만드는 것은 허용, 이미 있으면 수정 금지 (여기서 안전장치를 끌 수 있다).
+    //    프로젝트 밖도 막는다. 개인 설정을 다른 경로 표기로 적어 고치는 길을 막기 위해서다
+    const isClaudeDir = remove && /(^|\/)\.claude$/i.test(m.abs.split(path.sep).join("/"));
+    const files = isClaudeDir ? CONFIG_FILES.map((g) => path.join(m.abs, path.basename(g))) : [m.abs];
+    for (const abs of files) {
+      const personal = userConfigFiles().some((u) => norm(u) === norm(abs));
+      if ((personal || findGlob(CONFIG_FILES, abs.split(path.sep).join("/"))) && fs.existsSync(abs)) {
+        const which = personal ? "개인 Claude Code 설정 파일" : m.inside ? "이 저장소의 Claude Code 설정 파일" : "다른 폴더의 Claude Code 설정 파일";
+        return { kind: "config", path: m.inside ? m.path : m.abs, which };
+      }
+    }
+  }
+  return null;
+}
+
+module.exports = { readInput, loadConfig, projectDir, globToRegExp, protectedHit, CONFIG_FILE };

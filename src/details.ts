@@ -107,7 +107,7 @@ const DETAILS: Record<string, Entry> = {
     risk: "Claude가 되돌리기 어려운 명령(강제 푸시, rm -rf)을 바로 실행할 수 있습니다",
     todo: "되돌리기 어려운 명령을 실행 전에 멈추는 검사를 넣습니다",
     why: "검사(훅)는 Claude가 명령을 실행하기 직전에 도는 작은 스크립트입니다. 강제 푸시, rm -rf처럼 되돌리기 어려운 명령이면 실행을 멈춥니다.",
-    fix: "검사 스크립트를 .claude/hooks/cc-guard에 넣고 Claude 설정 파일에 등록합니다. 이 PC에 Node.js가 있어야 동작합니다.",
+    fix: "검사 스크립트를 .claude/hooks/cc-guard-0.9에 넣고 Claude 설정 파일에 등록합니다. 이 PC에 Node.js가 있어야 동작합니다.",
     limit:
       "Claude가 실행하는 명령만 검사합니다. 사람이 터미널에서 직접 실행하는 명령은 막지 않습니다.",
   },

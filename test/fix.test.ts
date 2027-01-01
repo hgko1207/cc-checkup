@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readSettings } from "../src/checks/settings.js";
+import { hookFiles } from "../src/hook-template.js";
 import { diagnose } from "../src/diagnose.js";
 import { applyFixes, lineDiff, planFixes, type FixCandidate } from "../src/fix.js";
 import { fakeGit, repoWith, settingsJson } from "./helpers.js";
@@ -22,10 +23,9 @@ describe("planFixes", () => {
     const plan = planFixes(d);
     expect(plan.candidates.map((c) => c.no)).toEqual([1, 2, 3]);
     expect(plan.candidates[0]?.denyRules).toHaveLength(12);
-    expect(plan.candidates[2]?.hook?.files.map((f) => f.path)).toEqual([
-      ".claude/hooks/cc-guard/block-dangerous-bash.cjs",
-      ".claude/hooks/cc-guard/lib.cjs",
-    ]);
+    expect(plan.candidates[2]?.hook?.files.map((f) => f.path)).toEqual(
+      hookFiles().map((f) => f.path),
+    );
   });
 
   it("다 갖춰졌으면 후보 없음", async () => {
